@@ -42,7 +42,10 @@ fi
 if [ -e "$rule" ]; then
     grep -Eq '^# Installed by (SSH VPN Client v2|sshvpn-ubuntu-helper)$' "$rule" || die "Unexpected sudoers file: $rule"
 fi
-visudo -c >/dev/null
+# Validate the entire configuration's syntax. An unrelated, existing drop-in
+# can legitimately have a mode other than 0440 (e.g. a cloud image's runner).
+# Ownership and mode of our drop-in are set and verified separately.
+visudo -cf /etc/sudoers >/dev/null
 # Stage on the target filesystems. sudo ignores sudoers.d names containing dots.
 stage=$(mktemp -d /usr/local/libexec/.sshvpn.XXXXXXXX)
 stage_rule=$(mktemp /etc/sudoers.d/.sshvpn.XXXXXXXX)
@@ -58,7 +61,8 @@ visudo -cf "$stage_rule" >/dev/null
 getent group "$group" >/dev/null || groupadd --system "$group"
 mv -fT -- "$stage/helper" "$helper"
 mv -fT -- "$stage_rule" "$rule"
-visudo -c >/dev/null
+[ "$(stat -c '%u:%g:%a' "$rule")" = '0:0:440' ] || die "Unexpected installed sudoers mode"
+visudo -cf /etc/sudoers >/dev/null
 usermod -aG "$group" "$login"
 sudo -u "$login" -- /usr/bin/sudo -n -l -- "$helper" >/dev/null
 printf 'SSHVPN2 installed. Use a new SSH session as %s.\n' "$login"
